@@ -594,20 +594,14 @@ public class SimLogAnalyzer {
 
     static void checkAutoTracking(List<Step> steps) {
         header("AUTO PATH TRACKING (robot " + (matchMode ? "estimated" : "true") + " pose vs. the auto's original path)");
-        System.out.printf("  %-40s %-14s %7s %7s %7s %7s %8s %7s %8s%n", "auto", "start method", "@0s", "@0.5s", "@1s", "@1.5s", "max >2s", "mean", "delay");
+        System.out.printf("  %-40s %7s %7s %7s %7s %8s %7s %8s%n", "auto", "@0s", "@0.5s", "@1s", "@1.5s", "max >2s", "mean", "delay");
         boolean any = false;
         int skippedForFreezes = 0;
-        StringBuilder series = new StringBuilder("auto,method,seconds,error_m%n".formatted());
-        StringBuilder summary = new StringBuilder("auto,method,err_0s_m,err_0_5s_m,err_1s_m,err_1_5s_m,max_after_2s_m,path_start_delay_s%n".formatted());
+        StringBuilder series = new StringBuilder("auto,seconds,error_m%n".formatted());
+        StringBuilder summary = new StringBuilder("auto,err_0s_m,err_0_5s_m,err_1s_m,err_1_5s_m,max_after_2s_m,path_start_delay_s%n".formatted());
         for (Step step : steps) {
             if (!step.auto()) continue;
             any = true;
-            // the log only stores changes, so the same decision twice in a row is one sample; decisionCount goes up every time.
-            // autos without a Choreo path (e.g. BackUpAndShoot) don't make a decision, so they show "-"
-            double probe = step.start() + 0.3;
-            boolean decidedNow = Math.max(lastSampleTime(OUT + "autoStart/decision", probe), lastSampleTime(OUT + "autoStart/decisionCount", probe)) >= step.start() - 0.1;
-            Object decision = at(OUT + "autoStart/decision", probe);
-            String method = decision == null || !decidedNow ? "-" : decision.toString().split(" ")[0];
 
             double e0 = Double.NaN, e05 = Double.NaN, e1 = Double.NaN, e15 = Double.NaN, maxAfter2 = 0, pathStart = Double.NaN;
             List<Double> all = new ArrayList<>();
@@ -632,7 +626,7 @@ public class SimLogAnalyzer {
                 if (target == null || pose == null) continue;
                 double err = Math.hypot(target[0] - pose[0], target[1] - pose[1]);
                 double since = t - step.start();
-                series.append(String.format("\"%s\",%s,%.3f,%.4f%n", step.name(), method, since, err));
+                series.append(String.format("\"%s\",%.3f,%.4f%n", step.name(), since, err));
                 all.add(err);
                 if (Double.isNaN(e0)) e0 = err;
                 // only count a sample for a checkpoint if it's close to it (samples right after a sim freeze are dropped)
@@ -641,15 +635,15 @@ public class SimLogAnalyzer {
                 if (Double.isNaN(e15) && since >= 1.5 && since < 1.6) e15 = err;
                 if (since >= 2.0) maxAfter2 = Math.max(maxAfter2, err);
             }
-            System.out.printf("  %-40s %-14s %7s %7s %7s %7s %8s %7s %8s%n", step.name(), method,
+            System.out.printf("  %-40s %7s %7s %7s %7s %8s %7s %8s%n", step.name(),
                 cm(e0), cm(e05), cm(e1), cm(e15), cm(maxAfter2), cm(mean(all)), Double.isNaN(pathStart) ? "-" : String.format("%.2fs", pathStart));
-            summary.append(String.format("\"%s\",%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f%n", step.name(), method, e0, e05, e1, e15, maxAfter2, pathStart));
+            summary.append(String.format("\"%s\",%.4f,%.4f,%.4f,%.4f,%.4f,%.3f%n", step.name(), e0, e05, e1, e15, maxAfter2, pathStart));
             if (maxAfter2 > 0.25) {
                 problem(String.format("'%s': robot was still up to %.0f cm off the auto path more than 2 s in", step.name(), maxAfter2 * 100));
             }
         }
         if (!any) System.out.println("  no auto in this log");
-        System.out.println("  (delay = time from auto start until the path itself started; driving to the start first costs this much auto time)");
+        System.out.println("  (delay = time from auto start until the path itself started; time before the path itself started)");
         if (skippedForFreezes > 0) System.out.printf("  (skipped %d loops in the 2 s after PC freezes > 100 ms; sim-only, see comment in checkAutoTracking)%n", skippedForFreezes);
 
         if (exportDir != null && any) {

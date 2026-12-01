@@ -575,7 +575,6 @@ public class RobotContainer {
         SmartDashboard.putBoolean("smartDashboard/toggles/Enable Pivot", Constants.ENABLE_PIVOT);
         SmartDashboard.putBoolean("smartDashboard/toggles/Enable Pivot Agitation", Constants.ENABLE_PIVOT_AGITATION);
         SmartDashboard.putBoolean("smartDashboard/toggles/Enable Shoot on the Move", Constants.ENABLE_SHOOT_ON_THE_MOVE);
-        SmartDashboard.putBoolean("smartDashboard/toggles/Enable Smart Auto Start", Constants.ENABLE_SMART_AUTO_START);
     }
 
     public void updateDriverInfo() {
@@ -593,12 +592,10 @@ public class RobotContainer {
         Constants.ENABLE_PIVOT = SmartDashboard.getBoolean("smartDashboard/toggles/Enable Pivot", Constants.ENABLE_PIVOT);
         Constants.ENABLE_PIVOT_AGITATION = SmartDashboard.getBoolean("smartDashboard/toggles/Enable Pivot Agitation", Constants.ENABLE_PIVOT_AGITATION);
         Constants.ENABLE_SHOOT_ON_THE_MOVE = SmartDashboard.getBoolean("smartDashboard/toggles/Enable Shoot on the Move", Constants.ENABLE_SHOOT_ON_THE_MOVE);
-        Constants.ENABLE_SMART_AUTO_START = SmartDashboard.getBoolean("smartDashboard/toggles/Enable Smart Auto Start", Constants.ENABLE_SMART_AUTO_START);
         Logger.recordOutput("outputs/toggles/ENABLE_TRENCH_ALIGN", Constants.ENABLE_TRENCH_ALIGN);
         Logger.recordOutput("outputs/toggles/ENABLE_PIVOT", Constants.ENABLE_PIVOT);
         Logger.recordOutput("outputs/toggles/ENABLE_PIVOT_AGITATION", Constants.ENABLE_PIVOT_AGITATION);
         Logger.recordOutput("outputs/toggles/ENABLE_SHOOT_ON_THE_MOVE", Constants.ENABLE_SHOOT_ON_THE_MOVE);
-        Logger.recordOutput("outputs/toggles/ENABLE_SMART_AUTO_START", Constants.ENABLE_SMART_AUTO_START);
 
         // update game info
         if (Constants.CURRENT_MODE == Constants.ROBOT_MODE.REAL || Constants.REALISTIC_SIM) {

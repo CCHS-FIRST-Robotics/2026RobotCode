@@ -27,12 +27,11 @@ import frc.robot.subsystems.poseEstimator.PoseEstimator;
 public class AutoStartHelper {
     // ————— tuning ————— //
 
-    // (also used by AutoGenerator.smartStart to decide how to start an auto)
-    public static final double ALIGNED_TRANSLATION = 0.05; // m
-    public static final double ALIGNED_ROTATION = Math.toRadians(2);
-    public static final double CLOSE_TRANSLATION = 0.30; // m
-    public static final double CLOSE_ROTATION = Math.toRadians(10);
-    public static final double MAX_SECONDS_SINCE_VISION = 1.0; // older than this and the pose can't be trusted
+    private static final double ALIGNED_TRANSLATION = 0.05; // m
+    private static final double ALIGNED_ROTATION = Math.toRadians(2);
+    private static final double CLOSE_TRANSLATION = 0.30; // m
+    private static final double CLOSE_ROTATION = Math.toRadians(10);
+    private static final double MAX_SECONDS_SINCE_VISION = 1.0; // older than this and the pose can't be trusted
 
     private static final int GREEN = 60, YELLOW = 30, RED = 0; // LED hues (0-180)
 

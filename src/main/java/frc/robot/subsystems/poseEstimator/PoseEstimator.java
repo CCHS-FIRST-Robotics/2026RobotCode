@@ -32,9 +32,6 @@ public class PoseEstimator extends SubsystemBase implements Odometry.OdometryCon
 
     private double lastVisionTime = Double.NEGATIVE_INFINITY;
 
-    // sim test hook: ignore all vision measurements (like an unplugged camera), see ScriptedSimDriver's autonovision script
-    public static boolean simIgnoreVision = false;
-
     public PoseEstimator(
         GyroIO gyroIO, 
         CameraIO[] cameraIOs, 
@@ -162,9 +159,6 @@ public class PoseEstimator extends SubsystemBase implements Odometry.OdometryCon
         double timestampSeconds, 
         Matrix<N3, N1> visionMeasurementStdDevs
     ) {
-        if (simIgnoreVision) {
-            return;
-        }
         lastVisionTime = Timer.getFPGATimestamp();
         visionEstimator.addVisionMeasurement(visionRobotPoseMeters, timestampSeconds, visionMeasurementStdDevs);
         combinedEstimator.addVisionMeasurement(visionRobotPoseMeters, timestampSeconds, visionMeasurementStdDevs);

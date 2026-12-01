@@ -323,19 +323,6 @@
               "data_type": "string",
               "show_submit_button": false
             }
-          },
-          {
-            "title": "Enable Smart Auto Start",
-            "x": 0.0,
-            "y": 553.0,
-            "width": 316.0,
-            "height": 79.0,
-            "type": "Toggle Switch",
-            "properties": {
-              "topic": "/SmartDashboard/smartDashboard/toggles/Enable Smart Auto Start",
-              "period": 0.06,
-              "data_type": "boolean"
-            }
           }
         ]
       }
