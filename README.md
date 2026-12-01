@@ -51,6 +51,7 @@ SysId measures how the motors actually respond (kS = friction, kV = voltage per 
 ### What you need
 - The robot running code from the `Williams_Claude_Testing` branch (or wherever this README came from).
 - A **fully charged** battery. A weak battery changes the results. Write down which battery you used.
+-batt
 - A USB stick in the roboRIO (that's where the log goes).
 - About **6 m of clear, flat floor**, ideally the same kind of surface you compete on (carpet). The robot drives in a straight line forward and backward.
 - Two people: one on the controller, one watching the robot with the driver station ready to **disable** (Enter key = disable, Space bar = emergency stop).

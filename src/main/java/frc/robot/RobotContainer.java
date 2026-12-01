@@ -741,6 +741,10 @@ public class RobotContainer {
     }
 
     public void resetSimulation() {
+
+        if (Constants.CURRENT_MODE != Constants.ROBOT_MODE.SIM || driveSimulation == null) {
+            return;
+        }
         // reset drive
         Pose2d startPose = DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Blue ? 
         Constants.ROBOT_START_POSE : 

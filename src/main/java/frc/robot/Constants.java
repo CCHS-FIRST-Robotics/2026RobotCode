@@ -39,7 +39,7 @@ public final class Constants {
     new Pose2d(3, 3, new Rotation2d()) : // so it doesn't start out of bounds in sim
     new Pose2d(0, 0, new Rotation2d());
 
-    public static final BUTTON_BINDINGS CURRENT_BUTTON_BINDINGS = BUTTON_BINDINGS.COMPETITION;
+    public static final BUTTON_BINDINGS CURRENT_BUTTON_BINDINGS = BUTTON_BINDINGS.TESTING_SYSID;
 
     // instantiation toggles (used if something is broken at competition and we want to fully disable it)
     public static final boolean INSTANTIATE_DRIVE_AND_POSEESTIMATOR = true;
