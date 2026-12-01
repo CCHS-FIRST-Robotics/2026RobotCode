@@ -305,6 +305,11 @@ public class SimLogAnalyzer {
             return;
         }
 
+        if (Arrays.asList(args).contains("--sysid")) {
+            sysIdFit();
+            return;
+        }
+
         // --dump=key1,key2 [--from=seconds] [--to=seconds] [--every=N] prints values loop by loop (times are seconds since log start)
         Optional<String> dump = Arrays.stream(args).filter(a -> a.startsWith("--dump=")).findFirst();
         if (dump.isPresent()) {
@@ -352,6 +357,7 @@ public class SimLogAnalyzer {
         checkSteps(steps);
         checkAutoTracking(steps);
         checkModules(steps);
+        checkDirectionChanges(steps);
         if (matchMode) {
             checkPoseEstimationMatch(steps);
         } else {
@@ -410,6 +416,115 @@ public class SimLogAnalyzer {
             for (String p : problems.subList(0, Math.min(5, problems.size()))) out.println("    - " + p);
             if (problems.size() > 5) out.println("    - ... " + (problems.size() - 5) + " more (run on just this log for details)");
         }
+    }
+
+    // ————— SysId fit ————— //
+
+    // must match DriveConstants.MODULE_DRIVE_GEAR_RATIO (the Talon's drive gains are in motor rotations, the log is in wheel radians)
+    static final double DRIVE_GEAR_RATIO = 5.902777777777778;
+    // current gains in DriveConstants (kS, kV, kA), for comparison
+    static final double[] CURRENT_DRIVE_GAINS = {0.03422, 0.13259, 0.025003};
+    static final double[] CURRENT_TURN_GAINS = {0, 0, 0};
+
+    // fits the drive motors and/or the steering motors, whichever SysId tests are in the log
+    static void sysIdFit() {
+        boolean any = false;
+        if (!series("/RealOutputs/SysIdTestState").isEmpty()) {
+            // drive: Talon gains are in motor rotations, the log is in wheel radians
+            sysIdFitMechanism("DRIVE MOTORS", "/RealOutputs/SysIdTestState", "DriveVelocityRadPerSec", "DriveAppliedVolts",
+                DRIVE_GEAR_RATIO / (2 * Math.PI), "motor", CURRENT_DRIVE_GAINS, "drive gains (DRIVE_PIDF)");
+            any = true;
+        }
+        if (!series("/RealOutputs/SysIdTurnTestState").isEmpty()) {
+            // steering: the Talon uses the fused CANcoder, so gains are in module rotations, same as the log (just radians)
+            sysIdFitMechanism("STEERING MOTORS", "/RealOutputs/SysIdTurnTestState", "TurnVelocityRadPerSec", "TurnAppliedVolts",
+                1 / (2 * Math.PI), "module", CURRENT_TURN_GAINS, "TURN_PIDF");
+            any = true;
+        }
+        if (!any) System.out.println("no SysId tests in this log: run them with BUTTON_BINDINGS.TESTING_SYSID first");
+    }
+
+    /**
+     * Fits V = kS * sign(v) + kV * v + kA * a for each module's motor, using the loops where a test was running.
+     * toUnits converts the logged rad/s into the rotations the Talon's gains use.
+     */
+    static void sysIdFitMechanism(String title, String stateKey, String velocityKey, String voltsKey, double toUnits,
+                                  String unitName, double[] currentGains, String pasteTarget) {
+        header(title + " SYSID FIT (kS V, kV V/(rot/s), kA V/(rot/s^2), in " + unitName + " rotations like DriveConstants)");
+        Map<String, Integer> testLoops = new TreeMap<>();
+        List<Double> times = new ArrayList<>();
+        for (double t : loops(logStart, logEnd + 1)) {
+            Object state = at(stateKey, t);
+            if (state instanceof String st && (st.startsWith("quasistatic") || st.startsWith("dynamic"))) {
+                times.add(t);
+                testLoops.merge(st, 1, Integer::sum);
+            }
+        }
+        System.out.println("  loops per test: " + testLoops);
+        for (String test : List.of("quasistatic-forward", "quasistatic-reverse", "dynamic-forward", "dynamic-reverse")) {
+            if (!testLoops.containsKey(test)) System.out.println("  [warning] no " + test + " data; the fit is less reliable without all four tests");
+        }
+
+        double[] sum = new double[3];
+        int fitted = 0;
+        for (int m = 0; m < 4; m++) {
+            String base = "/subsystems/drive/module" + m + "/";
+            List<double[]> rows = new ArrayList<>(); // sign(v), v, a, V
+            for (int i = 2; i < times.size() - 2; i++) {
+                double t = times.get(i), t0 = times.get(i - 2), t1 = times.get(i + 2);
+                if (t1 - t0 > 0.2) continue; // gap (between tests, or a freeze)
+                double v = num(base + velocityKey, t) * toUnits;
+                double a = (num(base + velocityKey, t1) - num(base + velocityKey, t0)) * toUnits / (t1 - t0);
+                double volts = num(base + voltsKey, t);
+                if (Double.isNaN(v) || Double.isNaN(a) || Double.isNaN(volts) || Math.abs(v) < 0.05) continue; // standing still says nothing about kV
+                rows.add(new double[] {Math.signum(v), v, a, volts});
+            }
+            double[] k = leastSquares(rows);
+            if (k == null) {
+                System.out.printf("  module %d: not enough data%n", m);
+                continue;
+            }
+            // how much of the voltage the model explains (1.0 = all of it)
+            double meanV = rows.stream().mapToDouble(r -> r[3]).average().orElse(0), ssTot = 0, ssRes = 0;
+            for (double[] r : rows) {
+                double predicted = k[0] * r[0] + k[1] * r[1] + k[2] * r[2];
+                ssRes += Math.pow(r[3] - predicted, 2);
+                ssTot += Math.pow(r[3] - meanV, 2);
+            }
+            System.out.printf("  module %d: kS %.4f  kV %.5f  kA %.5f   (R^2 %.4f, %d samples)%n", m, k[0], k[1], k[2], 1 - ssRes / ssTot, rows.size());
+            for (int j = 0; j < 3; j++) sum[j] += k[j];
+            fitted++;
+        }
+        if (fitted == 0) return;
+        double kS = sum[0] / fitted, kV = sum[1] / fitted, kA = sum[2] / fitted;
+        System.out.printf("%n  average:  kS %.4f  kV %.5f  kA %.5f%n", kS, kV, kA);
+        System.out.printf("  current:  kS %.4f  kV %.5f  kA %.5f   (DriveConstants)%n", currentGains[0], currentGains[1], currentGains[2]);
+        System.out.printf("  to use them, in DriveConstants' %s: .withKS(%.5f) .withKV(%.5f) .withKA(%.6f)%n", pasteTarget, kS, kV, kA);
+        System.out.println("  (modules should agree within ~10%; one that's way off usually means a mechanical problem in that module)");
+    }
+
+    // ordinary least squares for 3 parameters: rows are {x1, x2, x3, y}
+    static double[] leastSquares(List<double[]> rows) {
+        if (rows.size() < 20) return null;
+        double[][] a = new double[3][4]; // normal equations, augmented
+        for (double[] r : rows) {
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 3; j++) a[i][j] += r[i] * r[j];
+                a[i][3] += r[i] * r[3];
+            }
+        }
+        for (int c = 0; c < 3; c++) { // gaussian elimination with partial pivoting
+            int pivot = c;
+            for (int r = c + 1; r < 3; r++) if (Math.abs(a[r][c]) > Math.abs(a[pivot][c])) pivot = r;
+            double[] tmp = a[c]; a[c] = a[pivot]; a[pivot] = tmp;
+            if (Math.abs(a[c][c]) < 1e-12) return null;
+            for (int r = 0; r < 3; r++) {
+                if (r == c) continue;
+                double f = a[r][c] / a[c][c];
+                for (int j = c; j < 4; j++) a[r][j] -= f * a[c][j];
+            }
+        }
+        return new double[] {a[0][3] / a[0][0], a[1][3] / a[1][1], a[2][3] / a[2][2]};
     }
 
     // ————— checks ————— //
@@ -657,6 +772,91 @@ public class SimLogAnalyzer {
                 System.out.println("  could not write CSVs: " + e.getMessage());
             }
         }
+    }
+
+    // how fast the wheels turn to a new direction, and how far the robot drifts the wrong way meanwhile
+    // (the "intermediate phase" when changing direction while driving)
+    static void checkDirectionChanges(List<Step> steps) {
+        header("DIRECTION CHANGES (steering response while driving)");
+        List<Double> settle = new ArrayList<>(), jumps = new ArrayList<>();
+        int unsettled = 0;
+        for (int m = 0; m < 4; m++) {
+            for (Step step : steps) {
+                if (!step.enabled()) continue;
+                List<Double> ts = loops(step.start(), step.end());
+                for (int i = 5; i < ts.size(); i++) {
+                    double[] now = struct(MODULES_IN, ts.get(i)), before = struct(MODULES_IN, ts.get(i - 5));
+                    if (now == null || before == null || now.length < 8 || before.length < 8) continue;
+                    if (Math.abs(now[2 * m]) < 0.1 || ts.get(i) - ts.get(i - 5) > 0.15) continue;
+                    double jump = axisError(now[2 * m + 1], before[2 * m + 1]);
+                    if (jump < Math.toRadians(30)) continue;
+                    // a big new steering setpoint: how long until the wheel is within 5 deg of it?
+                    double t0 = ts.get(i), done = -1;
+                    int j = i;
+                    for (; j < ts.size() && ts.get(j) - t0 < 1.0; j++) {
+                        double[] in = struct(MODULES_IN, ts.get(j)), out = struct(MODULES_OUT, ts.get(j));
+                        if (in == null || out == null || in.length < 8 || out.length < 8) continue;
+                        if (axisError(in[2 * m + 1], out[2 * m + 1]) < Math.toRadians(5)) {
+                            done = ts.get(j) - t0;
+                            break;
+                        }
+                    }
+                    if (done >= 0) settle.add(done); else unsettled++;
+                    jumps.add(Math.toDegrees(jump));
+                    i = Math.max(i, j); // don't count the same direction change again
+                }
+            }
+        }
+        if (settle.isEmpty()) {
+            System.out.println("  no big direction changes while driving");
+        } else {
+            System.out.printf("  %d big steering moves (median %.0f deg): wheels within 5 deg after median %.0f ms, slowest 10%% %.0f ms%s%n",
+                jumps.size(), percentile(jumps, 0.5), percentile(settle, 0.5) * 1000, percentile(settle, 0.9) * 1000,
+                unsettled > 0 ? String.format(" (%d took over 1 s)", unsettled) : "");
+        }
+
+        // the robot's actual direction of travel vs. the commanded one (robot frame), while moving
+        List<Double> durations = new ArrayList<>(), drifts = new ArrayList<>(), peaks = new ArrayList<>();
+        for (Step step : steps) {
+            if (!step.enabled()) continue;
+            double epStart = -1, epLast = 0, epPeak = 0, epDrift = 0;
+            for (double t : loops(step.start(), step.end())) {
+                double[] cmd = struct(SPEEDS_IN, t), meas = struct(SPEEDS_OUT, t);
+                boolean off = false;
+                if (cmd != null && meas != null && Math.hypot(cmd[0], cmd[1]) > 0.3 && Math.hypot(meas[0], meas[1]) > 0.15) {
+                    double err = Math.abs(wrap(Math.atan2(cmd[1], cmd[0]) - Math.atan2(meas[1], meas[0])));
+                    if (err > Math.toRadians(15)) {
+                        off = true;
+                        if (epStart < 0) { epStart = t; epLast = t; epPeak = 0; epDrift = 0; }
+                        epPeak = Math.max(epPeak, err);
+                        epDrift += Math.hypot(meas[0], meas[1]) * Math.sin(err) * Math.min(t - epLast, 0.05); // sideways distance
+                        epLast = t;
+                    }
+                }
+                if (!off && epStart >= 0) {
+                    if (epLast - epStart >= 0.04) {
+                        durations.add(epLast - epStart);
+                        drifts.add(epDrift);
+                        peaks.add(Math.toDegrees(epPeak));
+                    }
+                    epStart = -1;
+                }
+            }
+        }
+        if (durations.isEmpty()) {
+            System.out.println("  the robot never went more than 15 deg off its commanded direction");
+        } else {
+            System.out.printf("  went >15 deg off its commanded direction %d times: typically for %.0f ms (slowest 10%% %.0f ms), peak %.0f deg, drifting %.1f cm sideways (worst %.1f cm)%n",
+                durations.size(), percentile(durations, 0.5) * 1000, percentile(durations, 0.9) * 1000, percentile(peaks, 0.5),
+                percentile(drifts, 0.5) * 100, max(drifts) * 100);
+        }
+        System.out.println("  (slow steering means the drive motors push while the wheels still point the old way; faster steering shrinks both numbers)");
+    }
+
+    // angle between two wheel directions, treating a 180 deg flip as the same direction (the module just drives backwards)
+    static double axisError(double a, double b) {
+        double d = Math.abs(wrap(a - b));
+        return Math.min(d, Math.PI - d);
     }
 
     static void checkModules(List<Step> steps) {

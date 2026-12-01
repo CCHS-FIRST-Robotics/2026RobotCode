@@ -74,6 +74,12 @@ public class Module {
         io.setTurnPosition(turn);
     }
 
+    /** Runs only the steering motor at the given voltage (drive motor off), for steering SysId. */
+    public void runTurnCharacterization(double volts) {
+        io.setDriveOpenLoop(0.0);
+        io.setTurnOpenLoop(volts);
+    }
+
     /** Disables all outputs to motors. */
     public void stop() {
         io.setDriveOpenLoop(0.0);

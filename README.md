@@ -44,3 +44,64 @@ While disabled, the robot compares where vision says it is to where the selected
 - **Dashboard** (Autonomous tab): `autoStart/Status` says how to move the robot, in the robot's own directions, e.g. "Move 12 cm forward, 3 cm left, turn 4 deg left (CCW)". The target spot is drawn on the field as `autoStart`.
 - The LEDs go back to normal as soon as the robot is enabled.
 - `./gradlew simulateJava -PscriptedSim=autostart` checks it in sim.
+
+## Drivetrain SysId (measuring the drive and steering motors)
+SysId measures how the motors actually respond (kS = friction, kV = voltage per speed, kA = voltage per acceleration), so the control code can be based on measured numbers instead of guesses. Redo it after anything that changes how the drivetrain moves: new motors, regreasing, new wheels, a big weight change. The whole session takes about 10 minutes.
+
+### What you need
+- The robot running code from the `Williams_Claude_Testing` branch (or wherever this README came from).
+- A **fully charged** battery. A weak battery changes the results. Write down which battery you used.
+- A USB stick in the roboRIO (that's where the log goes).
+- About **6 m of clear, flat floor**, ideally the same kind of surface you compete on (carpet). The robot drives in a straight line forward and backward.
+- Two people: one on the controller, one watching the robot with the driver station ready to **disable** (Enter key = disable, Space bar = emergency stop).
+
+### 1. Switch the controller to SysId mode
+1. In `src/main/java/frc/robot/Constants.java`, change
+   `CURRENT_BUTTON_BINDINGS = BUTTON_BINDINGS.COMPETITION;` to
+   `CURRENT_BUTTON_BINDINGS = BUTTON_BINDINGS.TESTING_SYSID;`
+2. Deploy to the robot (WPILib: Deploy Robot Code).
+3. Put the robot on the floor, pointed down the clear lane. All four wheels must be on the ground (not on blocks).
+4. In the driver station, select **TeleOperated** and enable.
+
+In this mode the joysticks still drive the robot normally, and the buttons below run the tests. **Each test only runs while you hold its button. Let go and it stops immediately.**
+
+### 2. Drive motor tests (the robot drives in a straight line)
+At the start of each test the wheels first turn to point straight ahead (about 1 s), then the test begins. Run them in this order so the robot comes back toward where it started:
+
+| Step | Button | Test | How long to hold |
+|---|---|---|---|
+| 1 | **A** | slow ramp, forward | until it stops on its own (about 5 s), or let go if it's getting close to something |
+| 2 | **B** | slow ramp, backward | about 5 s |
+| 3 | **X** | sudden step, forward | 2 to 3 s is enough |
+| 4 | **Y** | sudden step, backward | 2 to 3 s |
+
+The robot speeds up the whole time during A and B, reaching about 1.8 m/s. If it's running out of room, just let go; a slightly shorter test is still fine. If you need to reposition the robot between tests, drive it with the joysticks.
+
+### 3. Steering motor tests (the wheels spin in place, the robot doesn't go anywhere)
+| Step | Button | Test | How long to hold |
+|---|---|---|---|
+| 5 | **Left bumper** | slow ramp, one direction | until it stops on its own (about 6 s) |
+| 6 | **Right bumper** | slow ramp, other direction | about 6 s |
+| 7 | **Left trigger** | sudden step, one direction | about 2 s |
+| 8 | **Right trigger** | sudden step, other direction | about 2 s |
+
+### 4. Disable and get the log
+1. **Disable** the robot, wait a few seconds (so the log finishes writing), then power off.
+2. Copy the log off the USB stick (or AdvantageScope: File > Download Logs). It's the newest `.wpilog`, named with the date and time.
+3. Note anything unusual: a test you cut short, a wheel that sounded wrong, which battery.
+
+### 5. Put the controller back to normal
+Change `CURRENT_BUTTON_BINDINGS` back to `BUTTON_BINDINGS.COMPETITION` and deploy, so nobody drives a match in SysId mode.
+
+### 6. Get the numbers
+```
+./gradlew analyzeLog -Plog=path/to/that.wpilog -Psysid
+```
+It prints kS / kV / kA for each module, separately for the drive motors and the steering motors, next to the current values, with a line to paste into `DriveConstants.java`.
+- The four modules should agree within about 10%. One that's far off (especially a higher kS, which is friction) points to a mechanical problem in that module: a dragging bearing, too much grease, a rubbing gear.
+- **R^2** should be close to 1 (0.99 or better). Much lower means the test data was messy (a bumped robot, a test cut very short).
+- Drive values can be pasted in directly. For steering, kV and kA only do anything once steering uses Motion Magic (with plain position control only kS takes effect), so steering gains are the next step after this.
+
+You can also load the same log in WPILib's SysId app: it reads the `SysIdTestState` (drive) and `SysIdTurnTestState` (steering) entries. `./gradlew simulateJava -PscriptedSim=sysid` runs the whole session on the sim robot, if you want to see what it looks like first.
+
+Every `analyzeLog` report also has a **DIRECTION CHANGES** section: how long the wheels take to turn to a new direction, and how far the robot drifts the wrong way meanwhile. Use it to compare before and after steering changes. (11/24/26 drivetrain session, old gains: wheels within 5 deg after a median 340 ms; 72 drift episodes, typically 3.9 cm.)

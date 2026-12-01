@@ -7,6 +7,7 @@ package frc.robot.subsystems.drive;
 import static edu.wpi.first.units.Units.*;
 
 import edu.wpi.first.wpilibj2.command.*;
+import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.math.controller.PIDController;
@@ -23,6 +24,7 @@ public class Drive extends SubsystemBase {
     private enum DRIVE_MODE {
         DISABLED,
         CHARACTERIZING,
+        TURN_CHARACTERIZING, // steering SysId: steering motors at a set voltage, drive motors off
         POSITION,
         VELOCITY
     };
@@ -148,6 +150,12 @@ public class Drive extends SubsystemBase {
                 }
                 Logger.recordOutput("outputs/drive/moduleStatesInput", new SwerveModuleState[] {});
                 break;
+            case TURN_CHARACTERIZING:
+                for (int i = 0; i < 4; i++) {
+                    modules[i].runTurnCharacterization(turnCharacterizationVolts);
+                }
+                Logger.recordOutput("outputs/drive/moduleStatesInput", new SwerveModuleState[] {});
+                break;
             case POSITION:
                 Logger.recordOutput("outputs/drive/targetPose", positionSetpoint);
 
@@ -245,6 +253,72 @@ public class Drive extends SubsystemBase {
         controlMode = DRIVE_MODE.CHARACTERIZING;
         characterizationVolts = volts;
         characterizationPositions = positions;
+    }
+
+    // ————— SysId (drive motor characterization) ————— //
+
+    /*
+     * Measures the drive motors' kS / kV / kA. Run with BUTTON_BINDINGS.TESTING_SYSID (hold a button; release to stop),
+     * then: ./gradlew analyzeLog -Plog=<that log> -Psysid   (or load the log in WPILib's SysId app).
+     * Ramp 1 V/s and a 4 V step, cut off after 4 s: quasistatic reaches ~4 V (~1.8 m/s, ~3.5 m), dynamic covers ~6 m,
+     * so let go of the button early if you're running out of room. Wheels are pointed straight ahead first.
+     */
+    private final SysIdRoutine sysId = new SysIdRoutine(
+        new SysIdRoutine.Config(
+            Volts.per(Second).of(1),
+            Volts.of(4),
+            Seconds.of(4),
+            state -> Logger.recordOutput("SysIdTestState", state.toString()) // the key/format WPILib's SysId app reads
+        ),
+        new SysIdRoutine.Mechanism(volts -> runDriveCharacterization(volts), null, this)
+    );
+
+    private void runDriveCharacterization(Voltage volts) {
+        runCharacterization(
+            new Voltage[] {volts, volts, volts, volts},
+            new Angle[] {Rotations.of(0), Rotations.of(0), Rotations.of(0), Rotations.of(0)} // all wheels straight ahead
+        );
+    }
+
+    // first 1 s: wheels turn to straight ahead with 0 V, so the turning doesn't end up in the data
+    public Command getSysIdQuasistaticCommand(SysIdRoutine.Direction direction) {
+        return run(() -> runDriveCharacterization(Volts.of(0))).withTimeout(1.0).andThen(sysId.quasistatic(direction));
+    }
+
+    public Command getSysIdDynamicCommand(SysIdRoutine.Direction direction) {
+        return run(() -> runDriveCharacterization(Volts.of(0))).withTimeout(1.0).andThen(sysId.dynamic(direction));
+    }
+
+    /*
+     * Steering SysId: measures the steering motors' kS / kV / kA. The drive motors stay off and every wheel spins in place
+     * (the robot itself doesn't move), so it needs no room. Ramp 1 V/s up to 6 s, 4 V step. Gains come out in module
+     * rotations, the units of DriveConstants' TURN_PIDF. Logged under its own state key so it isn't mixed up with the
+     * drive tests: SysIdTurnTestState.
+     */
+    private double turnCharacterizationVolts = 0;
+
+    private final SysIdRoutine turnSysId = new SysIdRoutine(
+        new SysIdRoutine.Config(
+            Volts.per(Second).of(1),
+            Volts.of(4),
+            Seconds.of(6),
+            state -> Logger.recordOutput("SysIdTurnTestState", state.toString())
+        ),
+        new SysIdRoutine.Mechanism(volts -> runTurnCharacterization(volts.in(Volts)), null, this)
+    );
+
+    private void runTurnCharacterization(double volts) {
+        controlMode = DRIVE_MODE.TURN_CHARACTERIZING;
+        turnCharacterizationVolts = volts;
+    }
+
+    // first 0.5 s at 0 V so each test starts from a standstill
+    public Command getSysIdTurnQuasistaticCommand(SysIdRoutine.Direction direction) {
+        return run(() -> runTurnCharacterization(0)).withTimeout(0.5).andThen(turnSysId.quasistatic(direction));
+    }
+
+    public Command getSysIdTurnDynamicCommand(SysIdRoutine.Direction direction) {
+        return run(() -> runTurnCharacterization(0)).withTimeout(0.5).andThen(turnSysId.dynamic(direction));
     }
 
     public void runPosition(Pose2d pose) {

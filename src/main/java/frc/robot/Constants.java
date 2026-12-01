@@ -29,7 +29,8 @@ public final class Constants {
         SHOWCASE,
         TESTING_BPS,
         TESTING_SHOOTER_MAP,
-        TESTING_DRIVE_WITH_POSITION
+        TESTING_DRIVE_WITH_POSITION,
+        TESTING_SYSID
     }
 
     // ————— initial conditions ————— //

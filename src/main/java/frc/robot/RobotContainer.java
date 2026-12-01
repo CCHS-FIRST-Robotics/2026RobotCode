@@ -7,6 +7,7 @@ package frc.robot;
 import static edu.wpi.first.units.Units.*;
 
 import edu.wpi.first.wpilibj2.command.*;
+import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DriverStation.Alliance;
 import edu.wpi.first.wpilibj.smartdashboard.*;
@@ -494,6 +495,21 @@ public class RobotContainer {
                 // re-zero the robot
                 controller.a().onTrue(new InstantCommand(() -> poseEstimator.resetPosition(new Pose2d(0, 0, new Rotation2d()))));
                 break;
+            case TESTING_SYSID:
+                // drive motor characterization (see Drive's SysId section). HOLD a button to run a test, let go to stop.
+                // the robot drives straight forward/backward: give it ~6 m of clear space, and alternate forward/reverse
+                // so it comes back. run all four, then: ./gradlew analyzeLog -Plog=<the log> -Psysid
+                controller.a().whileTrue(drive.getSysIdQuasistaticCommand(SysIdRoutine.Direction.kForward));
+                controller.b().whileTrue(drive.getSysIdQuasistaticCommand(SysIdRoutine.Direction.kReverse));
+                controller.x().whileTrue(drive.getSysIdDynamicCommand(SysIdRoutine.Direction.kForward));
+                controller.y().whileTrue(drive.getSysIdDynamicCommand(SysIdRoutine.Direction.kReverse));
+
+                // steering motor characterization: the wheels spin in place (the robot doesn't move). HOLD to run.
+                controller.leftBumper().whileTrue(drive.getSysIdTurnQuasistaticCommand(SysIdRoutine.Direction.kForward));
+                controller.rightBumper().whileTrue(drive.getSysIdTurnQuasistaticCommand(SysIdRoutine.Direction.kReverse));
+                controller.leftTrigger().whileTrue(drive.getSysIdTurnDynamicCommand(SysIdRoutine.Direction.kForward));
+                controller.rightTrigger().whileTrue(drive.getSysIdTurnDynamicCommand(SysIdRoutine.Direction.kReverse));
+                break;
         }
 
         // ————— camera calibration (all binding modes) ————— //
@@ -561,6 +577,16 @@ public class RobotContainer {
         autoChooser.select(autoName);
         autoGenerator.drawSelectedAuto(autoName);
         autoGenerator.getSelectedAutoStartPose().ifPresent(start -> driveSimulation.setSimulationWorldPose(start.plus(offset)));
+    }
+
+    // sim only: puts the robot somewhere (sim world and pose estimator both)
+    public void simPlaceRobot(Pose2d pose) {
+        driveSimulation.setSimulationWorldPose(pose);
+        poseEstimator.resetPosition(pose);
+    }
+
+    public Drive getDrive() {
+        return drive;
     }
 
     public void simSelectAuto(String autoName) {

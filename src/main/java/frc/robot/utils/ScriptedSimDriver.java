@@ -11,6 +11,8 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Transform2d;
+import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
+import edu.wpi.first.math.geometry.Pose2d;
 import frc.robot.Constants;
 import frc.robot.RobotContainer;
 import frc.robot.commands.CalibrateCameras;
@@ -86,6 +88,36 @@ public class ScriptedSimDriver {
         );
     }
 
+    // SysId check (-PscriptedSim=sysid): runs the TESTING_SYSID tests on the sim robot (drive: along +y in a clear lane of the blue
+    // alliance zone; steering: wheels spin in place), then ./gradlew analyzeLog -Psysid should fit kS/kV/kA close to the sim's motor models
+    private static List<Step> sysIdScript(RobotContainer robotContainer) {
+        var drive = robotContainer.getDrive();
+        return List.of(
+            new Step("disabled (start)", 1, Mode.DISABLED, NO_INPUT),
+            new Step("teleop idle", 0.5, Mode.TELEOP, NO_INPUT), // teleop start resets the sim robot, so place it after
+            new Step("place", 0.5, Mode.TELEOP, NO_INPUT,
+                () -> robotContainer.simPlaceRobot(new Pose2d(2.8, 1.5, Rotation2d.fromDegrees(90)))),
+            new Step("quasistatic forward", 5.2, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdQuasistaticCommand(SysIdRoutine.Direction.kForward))),
+            new Step("quasistatic reverse", 5.2, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdQuasistaticCommand(SysIdRoutine.Direction.kReverse))),
+            new Step("dynamic forward", 3.2, Mode.TELEOP, NO_INPUT, // cut short (like letting go of the button) so it stays on the field
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdDynamicCommand(SysIdRoutine.Direction.kForward).withTimeout(3.0))),
+            new Step("dynamic reverse", 3.2, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdDynamicCommand(SysIdRoutine.Direction.kReverse).withTimeout(3.0))),
+            // steering: the wheels spin in place
+            new Step("steering quasistatic forward", 6.7, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdTurnQuasistaticCommand(SysIdRoutine.Direction.kForward))),
+            new Step("steering quasistatic reverse", 6.7, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdTurnQuasistaticCommand(SysIdRoutine.Direction.kReverse))),
+            new Step("steering dynamic forward", 2.7, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdTurnDynamicCommand(SysIdRoutine.Direction.kForward).withTimeout(2.5))),
+            new Step("steering dynamic reverse", 2.7, Mode.TELEOP, NO_INPUT,
+                () -> CommandScheduler.getInstance().schedule(drive.getSysIdTurnDynamicCommand(SysIdRoutine.Direction.kReverse).withTimeout(2.5))),
+            new Step("disabled (end)", 1, Mode.DISABLED, NO_INPUT)
+        );
+    }
+
     // path following check (-PscriptedSim=pathcompare): runs several autos from exactly on their start, to compare how well the
     // robot follows different versions of the paths (e.g. regenerated with a different max torque in Choreo)
     private static List<Step> pathCompareScript(RobotContainer robotContainer) {
@@ -155,6 +187,7 @@ public class ScriptedSimDriver {
             case "calibrate" -> calibrationScript(robotContainer);
             case "autostart" -> autoStartScript(robotContainer);
             case "pathcompare" -> pathCompareScript(robotContainer);
+            case "sysid" -> sysIdScript(robotContainer);
             default -> DRIVE_SCRIPT;
         };
 
