@@ -47,10 +47,10 @@ public class DriveConstants {
     private static final int[] ENCODER_IDS = {13, 23, 33, 43};
     private static final boolean[] ENCODER_INVERSIONS = {false, false, false, false}; // * MUTABLE
     private static final Angle[] ENCODER_OFFSETS = { // * MUTABLE
-        Rotations.of(0.265625),
-        Rotations.of(0.28857421875),
-        Rotations.of(-0.383056640625),
-        Rotations.of(-0.275634765625)
+        Rotations.of(0.038),
+        Rotations.of(-.48),
+        Rotations.of(-0.027),
+        Rotations.of(0.357)
     };
 
     // ————— gyro ————— //

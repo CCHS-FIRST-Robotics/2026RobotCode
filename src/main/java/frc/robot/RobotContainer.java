@@ -342,14 +342,14 @@ public class RobotContainer {
                 );
 
                 // drive and shoot
-                controller.leftTrigger().negate().and(controller.rightTrigger()).whileTrue(
-                    commandFactory.getDriveAndShootCommand(true, true)
-                );
+                // controller.leftTrigger().negate().and(controller.rightTrigger()).whileTrue(
+                //     commandFactory.getDriveAndShootCommand(true, true)
+                // );
 
                 // shoot
-                controller.pov(0).whileTrue(
+                controller.leftTrigger().negate().and(controller.rightTrigger()).whileTrue(
                     commandFactory.getShootCommand(
-                        () -> RotationsPerSecond.of(50), 
+                        () -> RotationsPerSecond.of(60), 
                         true, 
                         true, 
                         true
@@ -644,21 +644,21 @@ public class RobotContainer {
         fuelSimulation.stepSim();
     }
 
-    public void resetSimulation() {
-        // reset drive
-        Pose2d startPose = DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Blue ? 
-        Constants.ROBOT_START_POSE : 
-        Constants.FieldConstants.calculateAllianceFlippedPose(Constants.ROBOT_START_POSE);
+    // public void resetSimulation() {
+    //     // reset drive
+    //     Pose2d startPose = DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Blue ? 
+    //     Constants.ROBOT_START_POSE : 
+    //     Constants.FieldConstants.calculateAllianceFlippedPose(Constants.ROBOT_START_POSE);
 
-        driveSimulation.setSimulationWorldPose(startPose);
-        poseEstimator.resetPosition(startPose);
-        SimulatedArena.getInstance().resetFieldForAuto();
+    //     //driveSimulation.setSimulationWorldPose(startPose);
+    //     poseEstimator.resetPosition(startPose);
+    //     SimulatedArena.getInstance().resetFieldForAuto();
 
-        // reset fuel
-        fuelSimulation.clearFuel();
+    //     // reset fuel
+    //     fuelSimulation.clearFuel();
 
-        if (Constants.REALISTIC_SIM) {
-            fuelSimulation.spawnStartingFuel();
-        }
-    }
+    //     if (Constants.REALISTIC_SIM) {
+    //         fuelSimulation.spawnStartingFuel();
+    //     }
+    // }
 }

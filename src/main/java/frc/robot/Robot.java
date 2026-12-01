@@ -51,7 +51,7 @@ public class Robot extends LoggedRobot {
     @Override
     public void disabledInit() {
         if (Constants.CURRENT_MODE == Constants.ROBOT_MODE.SIM) {
-            robotContainer.resetSimulation();
+            //robotContainer.resetSimulation();
         }
     }
 
@@ -79,7 +79,7 @@ public class Robot extends LoggedRobot {
             autonomousCommand.cancel();
         }
 
-        robotContainer.resetSimulation();
+        //robotContainer.resetSimulation();
     }
 
     @Override
@@ -95,7 +95,7 @@ public class Robot extends LoggedRobot {
 
     @Override
     public void simulationInit() {
-        robotContainer.resetSimulation();
+        //robotContainer.resetSimulation();
     }
 
     @Override
