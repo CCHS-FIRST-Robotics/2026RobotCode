@@ -603,15 +603,21 @@ public class RobotContainer {
         SmartDashboard.putBoolean("smartDashboard/toggles/Enable Shoot on the Move", Constants.ENABLE_SHOOT_ON_THE_MOVE);
     }
 
+    private Constants.FieldConstants.Zones.ZoneCollection lastLoggedTrenchZones = null;
+
     public void updateDriverInfo() {
         // update field2d
         SmartDashboard.putData("smartDashboard/field2d", Constants.FieldConstants.FIELD2D);
 
-        // update trench zone boundaries
-        Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/blue left", Constants.FieldConstants.Zones.TRENCH_ZONES.zones[0].getCorners());
-        Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/blue right", Constants.FieldConstants.Zones.TRENCH_ZONES.zones[1].getCorners());
-        Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/red left", Constants.FieldConstants.Zones.TRENCH_ZONES.zones[2].getCorners());
-        Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/red right", Constants.FieldConstants.Zones.TRENCH_ZONES.zones[3].getCorners());
+        // update trench zone boundaries, only when the active set changes (logging them every loop was ~20% of a log
+        // file; AdvantageScope keeps showing the last logged value)
+        if (Constants.FieldConstants.Zones.TRENCH_ZONES != lastLoggedTrenchZones) {
+            lastLoggedTrenchZones = Constants.FieldConstants.Zones.TRENCH_ZONES;
+            Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/blue left", lastLoggedTrenchZones.zones[0].getCorners());
+            Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/blue right", lastLoggedTrenchZones.zones[1].getCorners());
+            Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/red left", lastLoggedTrenchZones.zones[2].getCorners());
+            Logger.recordOutput("outputs/fieldInfo/zones/trenches/current/red right", lastLoggedTrenchZones.zones[3].getCorners());
+        }
 
         // update toggles
         Constants.ENABLE_TRENCH_ALIGN = SmartDashboard.getBoolean("smartDashboard/toggles/Enable Trench Align", Constants.ENABLE_TRENCH_ALIGN);

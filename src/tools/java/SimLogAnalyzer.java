@@ -1217,7 +1217,8 @@ public class SimLogAnalyzer {
             double finalErr = Math.abs(num(PIVOT + "Position", end - 0.001) - target);
             System.out.printf("  pivot -> %.3f rot during '%s': settled after %s, final err %.3f rot%n",
                 target, stepAt(steps, start), settled < 0 ? "NEVER" : String.format("%.2f s", settled - start), finalErr);
-            if (end - start > PIVOT_SETTLE_LIMIT && (settled < 0 || settled - start > PIVOT_SETTLE_LIMIT)) {
+            boolean disabled = stepAt(steps, start).equals("disabled"); // motors don't move while disabled
+            if (!disabled && end - start > PIVOT_SETTLE_LIMIT && (settled < 0 || settled - start > PIVOT_SETTLE_LIMIT)) {
                 problem(String.format("pivot didn't reach %.3f rot within %.1f s during '%s'", target, PIVOT_SETTLE_LIMIT, stepAt(steps, start)));
             }
         }
