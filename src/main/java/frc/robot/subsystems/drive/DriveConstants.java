@@ -62,22 +62,32 @@ public class DriveConstants {
 
     // ————— PIDF ————— //
 
+    // kS/kV/kA measured with SysId on 2026-12-01 (README "Drivetrain SysId"), on CARPET, 4:01 PM run. That run only exists
+    // as a CTRE .hoot log, which recorded module 0 only. A hardwood run the same day (3:56 PM, all 4 modules) agreed on kV
+    // within 1% (drive 0.1127, steer 2.133) and had ~10-25% lower kS (drive 0.142, steer 0.161): carpet has more friction.
+    // Drive units: motor rotations. Steer units: module rotations.
     private static final Slot0Configs DRIVE_PIDF = new Slot0Configs()
     .withKP(0.000062333)
     .withKI(0)
     .withKD(0)
-    .withKS(0.03422)
-    .withKV(0.13259)
-    .withKA(0.025003); // * MUTABLE
-    
+    .withKS(0.151)
+    .withKV(0.1108)
+    .withKA(0.003); // * MUTABLE
+    // before SysId (from before the drivetrain rebuild): .withKS(0.03422) .withKV(0.13259) .withKA(0.025003)
+
     private static final Slot0Configs TURN_PIDF = new Slot0Configs()
     .withKP(15)
     .withKI(0)
     .withKD(0)
-    .withKS(0)
-    .withKV(0)
-    .withKA(0)
+    .withKS(0.178)
+    .withKV(2.155)
+    .withKA(0.058)
     .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseClosedLoopSign); // * MUTABLE
+    // before SysId: .withKS(0) .withKV(0) .withKA(0)  (kV/kA only do anything with TURN_USE_MOTION_MAGIC)
+
+    // true: steering follows a Motion Magic Expo profile (smooth, fast turns that use kS/kV/kA above). false: the old plain
+    // position control (only kP and kS act). Flip back to false if steering misbehaves on the real robot.
+    public static final boolean TURN_USE_MOTION_MAGIC = true; // * MUTABLE
 
     private static final ClosedLoopOutputType DRIVE_PID_TYPE = ClosedLoopOutputType.Voltage;
     private static final ClosedLoopOutputType TURN_PID_TYPE = ClosedLoopOutputType.Voltage;

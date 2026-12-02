@@ -423,8 +423,8 @@ public class SimLogAnalyzer {
     // must match DriveConstants.MODULE_DRIVE_GEAR_RATIO (the Talon's drive gains are in motor rotations, the log is in wheel radians)
     static final double DRIVE_GEAR_RATIO = 5.902777777777778;
     // current gains in DriveConstants (kS, kV, kA), for comparison
-    static final double[] CURRENT_DRIVE_GAINS = {0.03422, 0.13259, 0.025003};
-    static final double[] CURRENT_TURN_GAINS = {0, 0, 0};
+    static final double[] CURRENT_DRIVE_GAINS = {0.151, 0.1108, 0.003}; // keep in sync with DriveConstants (before 2026-12-01 SysId: 0.03422, 0.13259, 0.025003)
+    static final double[] CURRENT_TURN_GAINS = {0.178, 2.155, 0.058}; // (before: 0, 0, 0)
 
     // fits the drive motors and/or the steering motors, whichever SysId tests are in the log
     static void sysIdFit() {
@@ -1268,7 +1268,7 @@ public class SimLogAnalyzer {
             }
         }
         if (maxVolts - minVolts < 0.05) {
-            System.out.printf("  battery: constant %.2f V (battery sag isn't modeled in this sim, so this can't be checked)%n", minVolts);
+            System.out.printf(matchMode ? "  battery: steady %.2f V (the robot never drew much current; it probably wasn't driven)%n" : "  battery: constant %.2f V (battery sag isn't modeled in this sim, so this can't be checked)%n", minVolts);
         } else {
             System.out.printf("  battery: min %.2f V during '%s'%n", minVolts, stepAt(steps, minTime));
             if (minVolts < MIN_BATTERY_VOLTAGE) {

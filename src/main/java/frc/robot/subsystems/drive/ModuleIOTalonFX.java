@@ -39,6 +39,8 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
     protected final VoltageOut voltageRequest = new VoltageOut(0);
     protected final PositionVoltage positionVoltageRequest = new PositionVoltage(0.0);
     protected final VelocityVoltage velocityVoltageRequest = new VelocityVoltage(0.0);
+    protected final MotionMagicExpoVoltage motionMagicExpoVoltageRequest = new MotionMagicExpoVoltage(0.0); // steering (DriveConstants.TURN_USE_MOTION_MAGIC)
+    protected final MotionMagicExpoTorqueCurrentFOC motionMagicExpoTorqueCurrentRequest = new MotionMagicExpoTorqueCurrentFOC(0.0);
 
     // Torque-current control requests
     protected final TorqueCurrentFOC torqueCurrentRequest = new TorqueCurrentFOC(0);
@@ -102,7 +104,11 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         turnConfig.Feedback.RotorToSensorRatio = constants.SteerMotorGearRatio;
         turnConfig.MotionMagic.MotionMagicCruiseVelocity = 100.0 / constants.SteerMotorGearRatio;
         turnConfig.MotionMagic.MotionMagicAcceleration = turnConfig.MotionMagic.MotionMagicCruiseVelocity / 0.100;
-        turnConfig.MotionMagic.MotionMagicExpo_kV = 0.12 * constants.SteerMotorGearRatio;
+        // Expo profile shape: kV sets the top speed it plans for (12 V / kV), kA how hard it accelerates (12 V / kA).
+        // kV = the measured steering kV (falls back to the motor's theoretical 0.12 V/(rot/s) through the gearing).
+        // kA = 0.1 rather than the measured 0.058, so the profile only plans ~60% of the possible acceleration and
+        // leaves voltage for kP to correct errors with.
+        turnConfig.MotionMagic.MotionMagicExpo_kV = constants.SteerMotorGains.kV > 0 ? constants.SteerMotorGains.kV : 0.12 * constants.SteerMotorGearRatio;
         turnConfig.MotionMagic.MotionMagicExpo_kA = 0.1;
         turnConfig.ClosedLoopGeneral.ContinuousWrap = true;
         turnConfig.CurrentLimits.StatorCurrentLimit = DriveConstants.TURN_STATOR_CURRENT_LIMIT.in(Amps);
@@ -195,6 +201,14 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
 
     @Override
     public void setTurnPosition(Rotation2d rotation) {
+        if (DriveConstants.TURN_USE_MOTION_MAGIC) {
+            turnTalon.setControl(
+                    switch (constants.SteerMotorClosedLoopOutput) {
+                        case Voltage -> motionMagicExpoVoltageRequest.withPosition(rotation.getRotations());
+                        case TorqueCurrentFOC -> motionMagicExpoTorqueCurrentRequest.withPosition(rotation.getRotations());
+                    });
+            return;
+        }
         turnTalon.setControl(
                 switch (constants.SteerMotorClosedLoopOutput) {
                     case Voltage -> positionVoltageRequest.withPosition(rotation.getRotations());
