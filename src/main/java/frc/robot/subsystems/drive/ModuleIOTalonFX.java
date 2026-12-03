@@ -105,11 +105,14 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         turnConfig.MotionMagic.MotionMagicCruiseVelocity = 100.0 / constants.SteerMotorGearRatio;
         turnConfig.MotionMagic.MotionMagicAcceleration = turnConfig.MotionMagic.MotionMagicCruiseVelocity / 0.100;
         // Expo profile shape: kV sets the top speed it plans for (12 V / kV), kA how hard it accelerates (12 V / kA).
-        // kV = the measured steering kV (falls back to the motor's theoretical 0.12 V/(rot/s) through the gearing).
-        // kA = 0.1 rather than the measured 0.058, so the profile only plans ~60% of the possible acceleration and
-        // leaves voltage for kP to correct errors with.
-        turnConfig.MotionMagic.MotionMagicExpo_kV = constants.SteerMotorGains.kV > 0 ? constants.SteerMotorGains.kV : 0.12 * constants.SteerMotorGearRatio;
-        turnConfig.MotionMagic.MotionMagicExpo_kA = 0.1;
+        // Both are set ABOVE the measured kV/kA so the profile plans for less than the motor can do and leaves voltage
+        // for kP to correct errors with, even with a sagging battery.
+        // 2026-12-03: with Expo_kV = measured kV (plans 100% of top speed) and Expo_kA = 0.1, the wheels overshot and
+        // bounced back 67 times in a 40 s drive (old plain position control: 3) and the turn motors sat at the 40 A
+        // limit. It sounded jittery. Was: Expo_kV = measured kV, Expo_kA = 0.1.
+        double measuredTurnKV = constants.SteerMotorGains.kV > 0 ? constants.SteerMotorGains.kV : 0.12 * constants.SteerMotorGearRatio;
+        turnConfig.MotionMagic.MotionMagicExpo_kV = measuredTurnKV * 1.4; // plans ~70% of top speed
+        turnConfig.MotionMagic.MotionMagicExpo_kA = 0.25; // ~23% of the measured max acceleration (kA 0.058)
         turnConfig.ClosedLoopGeneral.ContinuousWrap = true;
         turnConfig.CurrentLimits.StatorCurrentLimit = DriveConstants.TURN_STATOR_CURRENT_LIMIT.in(Amps);
         turnConfig.CurrentLimits.StatorCurrentLimitEnable = true;

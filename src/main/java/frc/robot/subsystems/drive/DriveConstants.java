@@ -82,8 +82,11 @@ public class DriveConstants {
     .withKS(0.178)
     .withKV(2.155)
     .withKA(0.058)
-    .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseClosedLoopSign); // * MUTABLE
+    .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseVelocitySign); // * MUTABLE
     // before SysId: .withKS(0) .withKV(0) .withKA(0)  (kV/kA only do anything with TURN_USE_MOTION_MAGIC)
+    // UseVelocitySign: kS follows the Motion Magic profile's direction, so it's 0 once the wheel has arrived. With
+    // UseClosedLoopSign (2026-12-03 test), kS flipped +/-0.178 V on every tiny error while the wheels sat still: the
+    // steering voltage changed sign in ~13% of still loops vs ~0.4% on the old gains, and it sounded crunchy.
 
     // true: steering follows a Motion Magic Expo profile (smooth, fast turns that use kS/kV/kA above). false: the old plain
     // position control (only kP and kS act). Flip back to false if steering misbehaves on the real robot.
