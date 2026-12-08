@@ -10,6 +10,7 @@ import static frc.robot.utils.PhoenixUtil.tryUntilOk;
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.CANcoderConfiguration;
+import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.*;
 import com.ctre.phoenix6.hardware.CANcoder;
@@ -20,6 +21,7 @@ import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.SensorDirectionValue;
 import com.ctre.phoenix6.swerve.SwerveModuleConstants;
+import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.filter.Debouncer;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.util.Units;
@@ -27,7 +29,10 @@ import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Current;
 import edu.wpi.first.units.measure.Voltage;
-import frc.robot.Constants;
+import edu.wpi.first.wpilibj.Alert;
+import edu.wpi.first.wpilibj.Alert.AlertType;
+import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.Timer;
 
 public abstract class ModuleIOTalonFX implements ModuleIO {
     protected final SwerveModuleConstants<TalonFXConfiguration, TalonFXConfiguration, CANcoderConfiguration> constants;
@@ -36,16 +41,11 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
     protected final TalonFX turnTalon;
     protected final CANcoder cancoder;
 
-    protected final VoltageOut voltageRequest = new VoltageOut(0);
-    protected final PositionVoltage positionVoltageRequest = new PositionVoltage(0.0);
-    protected final VelocityVoltage velocityVoltageRequest = new VelocityVoltage(0.0);
-    protected final MotionMagicExpoVoltage motionMagicExpoVoltageRequest = new MotionMagicExpoVoltage(0.0); // steering (DriveConstants.TURN_USE_MOTION_MAGIC)
-    protected final MotionMagicExpoTorqueCurrentFOC motionMagicExpoTorqueCurrentRequest = new MotionMagicExpoTorqueCurrentFOC(0.0);
-
-    // Torque-current control requests
-    protected final TorqueCurrentFOC torqueCurrentRequest = new TorqueCurrentFOC(0);
-    protected final PositionTorqueCurrentFOC positionTorqueCurrentRequest = new PositionTorqueCurrentFOC(0.0);
-    protected final VelocityTorqueCurrentFOC velocityTorqueCurrentRequest = new VelocityTorqueCurrentFOC(0.0);
+    // Voltage control only: no Talon is Phoenix Pro licensed, so FOC and torque-current control aren't available.
+    // Phoenix turns EnableFOC on by default, so it's switched off explicitly.
+    protected final VoltageOut voltageRequest = new VoltageOut(0).withEnableFOC(false);
+    protected final PositionVoltage positionVoltageRequest = new PositionVoltage(0.0).withEnableFOC(false);
+    protected final VelocityVoltage velocityVoltageRequest = new VelocityVoltage(0.0).withEnableFOC(false);
 
     // Inputs from drive motor
     protected final StatusSignal<Angle> drivePosition;
@@ -58,6 +58,14 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
     protected final StatusSignal<AngularVelocity> turnVelocity;
     protected final StatusSignal<Voltage> turnAppliedVolts;
     protected final StatusSignal<Current> turnCurrent;
+    protected final StatusSignal<Angle> turnMotorPosition; // the turn motor's own encoder, in module rotations
+
+    // steering off the motor encoder (DriveConstants.TURN_USE_MOTOR_ENCODER) rather than the CANcoder
+    protected final boolean usingMotorEncoder;
+    private double lastTurnResyncTime = 0.0;
+    private final Alert motorEncoderFallbackAlert = new Alert(
+            "A steering module couldn't read its CANcoder at startup and is steering off the CANcoder (slower) instead of its motor encoder. See the console.",
+            AlertType.kWarning);
 
     // Connection debouncers
     private final Debouncer driveConnectedDebounce = new Debouncer(0.5);
@@ -76,8 +84,6 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         var driveConfig = constants.DriveMotorInitialConfigs;
         driveConfig.MotorOutput.NeutralMode = NeutralModeValue.Brake;
         driveConfig.Slot0 = constants.DriveMotorGains;
-        driveConfig.TorqueCurrent.PeakForwardTorqueCurrent = constants.SlipCurrent;
-        driveConfig.TorqueCurrent.PeakReverseTorqueCurrent = -constants.SlipCurrent;
         driveConfig.CurrentLimits.StatorCurrentLimit = constants.SlipCurrent;
         driveConfig.CurrentLimits.StatorCurrentLimitEnable = true;
         driveConfig.MotorOutput.Inverted = constants.DriveMotorInverted
@@ -86,33 +92,47 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         tryUntilOk(5, () -> driveTalon.getConfigurator().apply(driveConfig, 0.25));
         tryUntilOk(5, () -> driveTalon.setPosition(0.0, 0.25));
 
+        // Configure CANCoder (before the turn motor, which may be started from its angle)
+        CANcoderConfiguration cancoderConfig = constants.EncoderInitialConfigs;
+        cancoderConfig.MagnetSensor.MagnetOffset = constants.EncoderOffset;
+        cancoderConfig.MagnetSensor.SensorDirection = constants.EncoderInverted
+                ? SensorDirectionValue.Clockwise_Positive
+                : SensorDirectionValue.CounterClockwise_Positive;
+        tryUntilOk(5, () -> cancoder.getConfigurator().apply(cancoderConfig, 0.25));
+        turnAbsolutePosition = cancoder.getAbsolutePosition();
+
         // Configure turn motor
         var turnConfig = new TalonFXConfiguration();
         turnConfig.MotorOutput.NeutralMode = NeutralModeValue.Brake;
-        turnConfig.Slot0 = constants.SteerMotorGains;
-        if (Constants.CURRENT_MODE == Constants.ROBOT_MODE.SIM)
-            turnConfig.Slot0.withKD(0.5).withKS(0); // during simulation, gains are slightly different
+        // steering is plain PID, no feedforward (DriveConstants.startingTurnPID; tunable from the dashboard, see setTurnPID)
+        double[] turnPID = DriveConstants.startingTurnPID();
+        turnConfig.Slot0 = new Slot0Configs().withKP(turnPID[0]).withKI(turnPID[1]).withKD(turnPID[2]);
 
-        turnConfig.Feedback.FeedbackRemoteSensorID = constants.EncoderId;
-        turnConfig.Feedback.FeedbackSensorSource = switch (constants.FeedbackSource) {
-            case RemoteCANcoder -> FeedbackSensorSourceValue.RemoteCANcoder;
-            case FusedCANcoder -> FeedbackSensorSourceValue.FusedCANcoder;
-            case SyncCANcoder -> FeedbackSensorSourceValue.SyncCANcoder;
-            default -> throw new RuntimeException(
-                    "You are using an unsupported swerve configuration, which this template does not support without manual customization. \n"
-                            + "The 2025 release of Phoenix supports some swerve configurations which were not available during 2025 beta testing, preventing any development and support from the AdvantageKit developers.");};
-        turnConfig.Feedback.RotorToSensorRatio = constants.SteerMotorGearRatio;
-        turnConfig.MotionMagic.MotionMagicCruiseVelocity = 100.0 / constants.SteerMotorGearRatio;
-        turnConfig.MotionMagic.MotionMagicAcceleration = turnConfig.MotionMagic.MotionMagicCruiseVelocity / 0.100;
-        // Expo profile shape: kV sets the top speed it plans for (12 V / kV), kA how hard it accelerates (12 V / kA).
-        // Both are set ABOVE the measured kV/kA so the profile plans for less than the motor can do and leaves voltage
-        // for kP to correct errors with, even with a sagging battery.
-        // 2026-12-03: with Expo_kV = measured kV (plans 100% of top speed) and Expo_kA = 0.1, the wheels overshot and
-        // bounced back 67 times in a 40 s drive (old plain position control: 3) and the turn motors sat at the 40 A
-        // limit. It sounded jittery. Was: Expo_kV = measured kV, Expo_kA = 0.1.
-        double measuredTurnKV = constants.SteerMotorGains.kV > 0 ? constants.SteerMotorGains.kV : 0.12 * constants.SteerMotorGearRatio;
-        turnConfig.MotionMagic.MotionMagicExpo_kV = measuredTurnKV * 1.4; // plans ~70% of top speed
-        turnConfig.MotionMagic.MotionMagicExpo_kA = 0.25; // ~23% of the measured max acceleration (kA 0.058)
+        // steering feedback: the motor's own encoder started from the CANcoder (DriveConstants.TURN_USE_MOTOR_ENCODER),
+        // or the CANcoder itself over CAN. Needs a fresh CANcoder reading to start from; without one, use the CANcoder.
+        double startAngleRotations = 0.0;
+        boolean haveStartAngle = false;
+        if (DriveConstants.TURN_USE_MOTOR_ENCODER) {
+            haveStartAngle = turnAbsolutePosition.waitForUpdate(1.0).getStatus().isOK();
+            startAngleRotations = turnAbsolutePosition.getValueAsDouble();
+        }
+        usingMotorEncoder = haveStartAngle;
+        if (usingMotorEncoder) {
+            turnConfig.Feedback.FeedbackSensorSource = FeedbackSensorSourceValue.RotorSensor;
+            // positions in module rotations. The real gearing, not constants.SteerMotorGearRatio: in sim that's rewritten to
+            // 16 while the physics still turns the motor 18.75 times per module turn (same value on the real robot)
+            turnConfig.Feedback.SensorToMechanismRatio = DriveConstants.MODULE_TURN_GEAR_RATIO;
+            turnConfig.Feedback.RotorToSensorRatio = 1.0;
+        } else {
+            if (DriveConstants.TURN_USE_MOTOR_ENCODER) {
+                motorEncoderFallbackAlert.set(true);
+                System.err.println("Steer motor " + constants.SteerMotorId + ": couldn't read CANcoder " + constants.EncoderId
+                        + " at startup, steering off the CANcoder instead of the motor encoder");
+            }
+            turnConfig.Feedback.FeedbackRemoteSensorID = constants.EncoderId;
+            turnConfig.Feedback.FeedbackSensorSource = FeedbackSensorSourceValue.RemoteCANcoder; // Fused/Sync need Pro
+            turnConfig.Feedback.RotorToSensorRatio = constants.SteerMotorGearRatio;
+        }
         turnConfig.ClosedLoopGeneral.ContinuousWrap = true;
         turnConfig.CurrentLimits.StatorCurrentLimit = DriveConstants.TURN_STATOR_CURRENT_LIMIT.in(Amps);
         turnConfig.CurrentLimits.StatorCurrentLimitEnable = true;
@@ -120,14 +140,10 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
                 ? InvertedValue.Clockwise_Positive
                 : InvertedValue.CounterClockwise_Positive;
         tryUntilOk(5, () -> turnTalon.getConfigurator().apply(turnConfig, 0.25));
-
-        // Configure CANCoder
-        CANcoderConfiguration cancoderConfig = constants.EncoderInitialConfigs;
-        cancoderConfig.MagnetSensor.MagnetOffset = constants.EncoderOffset;
-        cancoderConfig.MagnetSensor.SensorDirection = constants.EncoderInverted
-                ? SensorDirectionValue.Clockwise_Positive
-                : SensorDirectionValue.CounterClockwise_Positive;
-        cancoder.getConfigurator().apply(cancoderConfig);
+        if (usingMotorEncoder) {
+            final double startAngle = startAngleRotations;
+            tryUntilOk(5, () -> turnTalon.setPosition(startAngle, 0.25));
+        }
 
         // Create drive status signals
         drivePosition = driveTalon.getPosition();
@@ -136,7 +152,7 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         driveCurrent = driveTalon.getStatorCurrent();
 
         // Create turn status signals
-        turnAbsolutePosition = cancoder.getAbsolutePosition();
+        turnMotorPosition = turnTalon.getPosition();
         turnVelocity = turnTalon.getVelocity();
         turnAppliedVolts = turnTalon.getMotorVoltage();
         turnCurrent = turnTalon.getStatorCurrent();
@@ -145,6 +161,8 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         BaseStatusSignal.setUpdateFrequencyForAll(DriveConstants.ODOMETRY_FREQUENCY, turnAbsolutePosition, drivePosition);
         BaseStatusSignal.setUpdateFrequencyForAll(
                 50.0, driveVelocity, driveAppliedVolts, driveCurrent, turnVelocity, turnAppliedVolts, turnCurrent);
+        if (usingMotorEncoder)
+            turnMotorPosition.setUpdateFrequency(20.0); // only for the disagreement log and re-syncing while disabled
         ParentDevice.optimizeBusUtilizationForAll(driveTalon, turnTalon);
     }
 
@@ -171,51 +189,52 @@ public abstract class ModuleIOTalonFX implements ModuleIO {
         inputs.turnVelocityRadPerSec = Units.rotationsToRadians(turnVelocity.getValueAsDouble());
         inputs.turnAppliedVolts = turnAppliedVolts.getValueAsDouble();
         inputs.turnCurrentAmps = turnCurrent.getValueAsDouble();
+
+        if (usingMotorEncoder) {
+            BaseStatusSignal.refreshAll(turnMotorPosition);
+            // motor encoder angle minus CANcoder angle, in degrees: gear slack, or slip if it keeps growing
+            double disagreementRotations = MathUtil.inputModulus(
+                    turnMotorPosition.getValueAsDouble() - turnAbsolutePosition.getValueAsDouble(), -0.5, 0.5);
+            inputs.turnEncoderDisagreementDeg = disagreementRotations * 360.0;
+
+            // while disabled and the wheel is still, line the motor encoder back up with the CANcoder
+            double now = Timer.getFPGATimestamp();
+            if (DriverStation.isDisabled()
+                    && now - lastTurnResyncTime > 2.0
+                    && inputs.turnEncoderConnected
+                    && Math.abs(turnVelocity.getValueAsDouble()) < 0.02
+                    && Math.abs(inputs.turnEncoderDisagreementDeg) > 0.25) {
+                turnTalon.setPosition(turnAbsolutePosition.getValueAsDouble(), 0.0);
+                lastTurnResyncTime = now;
+            }
+        }
     }
 
     @Override
     public void setDriveOpenLoop(double output) {
-        driveTalon.setControl(
-                switch (constants.DriveMotorClosedLoopOutput) {
-                    case Voltage -> voltageRequest.withOutput(output);
-                    case TorqueCurrentFOC -> torqueCurrentRequest.withOutput(output);
-                });
+        driveTalon.setControl(voltageRequest.withOutput(output));
     }
 
     @Override
     public void setTurnOpenLoop(double output) {
-        turnTalon.setControl(
-                switch (constants.SteerMotorClosedLoopOutput) {
-                    case Voltage -> voltageRequest.withOutput(output);
-                    case TorqueCurrentFOC -> torqueCurrentRequest.withOutput(output);
-                });
+        turnTalon.setControl(voltageRequest.withOutput(output));
     }
 
     @Override
     public void setDriveVelocity(double wheelVelocityRadPerSec) {
         double motorVelocityRotPerSec =
                 Units.radiansToRotations(wheelVelocityRadPerSec) * constants.DriveMotorGearRatio;
-        driveTalon.setControl(
-                switch (constants.DriveMotorClosedLoopOutput) {
-                    case Voltage -> velocityVoltageRequest.withVelocity(motorVelocityRotPerSec);
-                    case TorqueCurrentFOC -> velocityTorqueCurrentRequest.withVelocity(motorVelocityRotPerSec);
-                });
+        driveTalon.setControl(velocityVoltageRequest.withVelocity(motorVelocityRotPerSec));
     }
 
     @Override
     public void setTurnPosition(Rotation2d rotation) {
-        if (DriveConstants.TURN_USE_MOTION_MAGIC) {
-            turnTalon.setControl(
-                    switch (constants.SteerMotorClosedLoopOutput) {
-                        case Voltage -> motionMagicExpoVoltageRequest.withPosition(rotation.getRotations());
-                        case TorqueCurrentFOC -> motionMagicExpoTorqueCurrentRequest.withPosition(rotation.getRotations());
-                    });
-            return;
-        }
-        turnTalon.setControl(
-                switch (constants.SteerMotorClosedLoopOutput) {
-                    case Voltage -> positionVoltageRequest.withPosition(rotation.getRotations());
-                    case TorqueCurrentFOC -> positionTorqueCurrentRequest.withPosition(rotation.getRotations());
-                });
+        turnTalon.setControl(positionVoltageRequest.withPosition(rotation.getRotations()));
+    }
+
+    @Override
+    public void setTurnPID(double kP, double kI, double kD) {
+        // timeout 0: don't block the robot loop waiting for the Talon to acknowledge
+        turnTalon.getConfigurator().apply(new Slot0Configs().withKP(kP).withKI(kI).withKD(kD), 0.0);
     }
 }

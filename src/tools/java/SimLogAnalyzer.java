@@ -357,6 +357,7 @@ public class SimLogAnalyzer {
         checkSteps(steps);
         checkAutoTracking(steps);
         checkModules(steps);
+        checkSteeringPID(steps);
         checkDirectionChanges(steps);
         if (matchMode) {
             checkPoseEstimationMatch(steps);
@@ -424,7 +425,8 @@ public class SimLogAnalyzer {
     static final double DRIVE_GEAR_RATIO = 5.902777777777778;
     // current gains in DriveConstants (kS, kV, kA), for comparison
     static final double[] CURRENT_DRIVE_GAINS = {0.151, 0.1108, 0.003}; // keep in sync with DriveConstants (before 2026-12-01 SysId: 0.03422, 0.13259, 0.025003)
-    static final double[] CURRENT_TURN_GAINS = {0.178, 2.155, 0.058}; // (before: 0, 0, 0)
+    // steering is plain PID since 2026-12-07 (no kS/kV/kA). The 2026-12-01 SysId fit was 0.178, 2.155, 0.058
+    static final double[] CURRENT_TURN_GAINS = {0, 0, 0};
 
     // fits the drive motors and/or the steering motors, whichever SysId tests are in the log
     static void sysIdFit() {
@@ -772,6 +774,39 @@ public class SimLogAnalyzer {
                 System.out.println("  could not write CSVs: " + e.getMessage());
             }
         }
+    }
+
+    // the steering kP/kI/kD on the turn motors: the starting values and every change made from the dashboard,
+    // so the steering numbers below can be read against the gains that were in use
+    static void checkSteeringPID(List<Step> steps) {
+        header("STEERING PID (turn motor gains, no feedforward)");
+        String[] names = {"kP", "kI", "kD"};
+        List<List<Sample>> gains = new ArrayList<>();
+        for (String name : names) gains.add(series("/RealOutputs/outputs/drive/steeringPID/" + name));
+        if (gains.get(0).isEmpty()) {
+            System.out.println("not logged: this log is from before 2026-12-07, when steering used Motion Magic and feedforward");
+            return;
+        }
+        // wpilogs only store changes, so a kD-only change is only in the kD series: walk all three series' timestamps
+        TreeSet<Double> times = new TreeSet<>();
+        for (List<Sample> g : gains) for (Sample sample : g) times.add(sample.t());
+        double[] last = null;
+        for (double t : times) {
+            double[] now = new double[3];
+            for (int i = 0; i < 3; i++) now[i] = at("/RealOutputs/outputs/drive/steeringPID/" + names[i], t) instanceof Double d ? d : Double.NaN;
+            if (last != null && Arrays.equals(now, last)) continue;
+            if (last == null) {
+                System.out.printf("starting values:  kP %s  kI %s  kD %s%n", num(now[0]), num(now[1]), num(now[2]));
+            } else {
+                System.out.printf("%7.2f s  %-28s %-8s changed to  kP %s  kI %s  kD %s%n", t - logStart, stepAt(steps, t),
+                    bool("/DriverStation/Enabled", t) ? "enabled" : "disabled", num(now[0]), num(now[1]), num(now[2]));
+            }
+            last = now;
+        }
+    }
+
+    static String num(double v) {
+        return v == Math.rint(v) && Math.abs(v) < 1e6 ? String.valueOf((long) v) : String.format("%.4g", v);
     }
 
     // how fast the wheels turn to a new direction, and how far the robot drifts the wrong way meanwhile

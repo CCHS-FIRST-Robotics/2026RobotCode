@@ -530,6 +530,56 @@
       }
     },
     {
+      "name": "Steering PID",
+      "grid_layout": {
+        "layouts": [],
+        "containers": [
+          {
+            "title": "Steering kP",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 395.0,
+            "height": 158.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/smartDashboard/steeringPID/kP",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": true
+            }
+          },
+          {
+            "title": "Steering kI",
+            "x": 0.0,
+            "y": 158.0,
+            "width": 395.0,
+            "height": 158.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/smartDashboard/steeringPID/kI",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": true
+            }
+          },
+          {
+            "title": "Steering kD",
+            "x": 0.0,
+            "y": 316.0,
+            "width": 395.0,
+            "height": 158.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/smartDashboard/steeringPID/kD",
+              "period": 0.06,
+              "data_type": "double",
+              "show_submit_button": true
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Showcase",
       "grid_layout": {
         "layouts": [],

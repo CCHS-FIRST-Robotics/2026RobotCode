@@ -75,26 +75,41 @@ public class DriveConstants {
     .withKA(0.003); // * MUTABLE
     // before SysId (from before the drivetrain rebuild): .withKS(0.03422) .withKV(0.13259) .withKA(0.025003)
 
+    // steering: plain position PID, no feedforward. These are the STARTING values; kP/kI/kD can be changed while the
+    // robot runs from the dashboard (Elastic "Steering PID" tab, SmartDashboard/smartDashboard/steeringPID/...). Every
+    // value in use is logged (outputs/drive/steeringPID/...) and printed to the console, so the log analyzer reports it.
+    // Units: volts per module rotation of error (kP), per rotation-second (kI), per rotation/s (kD).
+    public static final double TURN_KP = 15; // * MUTABLE
+    public static final double TURN_KI = 0; // * MUTABLE
+    public static final double TURN_KD = 0; // * MUTABLE
+    // the sim's steering physics isn't the real robot's, so it starts from its own gains (also tunable)
+    public static final double SIM_TURN_KP = 70, SIM_TURN_KI = 0, SIM_TURN_KD = 0.5;
+    /** {kP, kI, kD} the steering starts with: TURN_K* on the robot, SIM_TURN_K* in sim */
+    public static double[] startingTurnPID() {
+        return Constants.CURRENT_MODE == Constants.ROBOT_MODE.SIM
+            ? new double[] {SIM_TURN_KP, SIM_TURN_KI, SIM_TURN_KD}
+            : new double[] {TURN_KP, TURN_KI, TURN_KD};
+    }
+    // 2026-12-03: steering feedforward (SysId kS 0.178, kV 2.155, kA 0.058 from 2026-12-01) with Motion Magic Expo turned
+    // 3-7x faster but crunched on every setting tried; the wheel shook mid-turn (hoot CANcoder data: 11% of moving samples
+    // vs 0.4% with plain kP). Removed; plain PID sounded great. The SysId fit is still in the log analyzer if it's needed.
     private static final Slot0Configs TURN_PIDF = new Slot0Configs()
-    .withKP(15)
-    .withKI(0)
-    .withKD(0)
-    .withKS(0.178)
-    .withKV(2.155)
-    .withKA(0.058)
-    .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseVelocitySign); // * MUTABLE
-    // before SysId: .withKS(0) .withKV(0) .withKA(0)  (kV/kA only do anything with TURN_USE_MOTION_MAGIC)
-    // UseVelocitySign: kS follows the Motion Magic profile's direction, so it's 0 once the wheel has arrived. With
-    // UseClosedLoopSign (2026-12-03 test), kS flipped +/-0.178 V on every tiny error while the wheels sat still: the
-    // steering voltage changed sign in ~13% of still loops vs ~0.4% on the old gains, and it sounded crunchy.
+    .withKP(TURN_KP)
+    .withKI(TURN_KI)
+    .withKD(TURN_KD);
 
-    // true: steering follows a Motion Magic Expo profile (smooth, fast turns that use kS/kV/kA above). false: the old plain
-    // position control (only kP and kS act). Flip back to false if steering misbehaves on the real robot.
-    public static final boolean TURN_USE_MOTION_MAGIC = true; // * MUTABLE
+    // true: steering feedback comes from the turn motor's own encoder (read inside the Talon at 1 kHz, no delay), set
+    // from the CANcoder's absolute angle at startup and again every 2 s while disabled. false: the Talon steers off the
+    // CANcoder's angle sent over CAN (RemoteCANcoder: ~10 ms old, which limits how hard steering can push before it
+    // shakes; FusedCANcoder/SyncCANcoder would remove the delay but need Phoenix Pro). Odometry always uses the CANcoder either way.
+    // The motor encoder can't see slack in the steering gears; outputs/drive/moduleN/turnEncoderDisagreementDeg logs
+    // how far it and the CANcoder differ. If a module's CANcoder can't be read at startup it falls back to the CANcoder.
+    public static final boolean TURN_USE_MOTOR_ENCODER = true; // * MUTABLE
 
+    // no device is Phoenix Pro licensed: voltage control only (TorqueCurrentFOC needs Pro) and the plain remote CANcoder
     private static final ClosedLoopOutputType DRIVE_PID_TYPE = ClosedLoopOutputType.Voltage;
     private static final ClosedLoopOutputType TURN_PID_TYPE = ClosedLoopOutputType.Voltage;
-    private static final SteerFeedbackType TURN_PID_FEEDBACK_TYPE = SteerFeedbackType.FusedCANcoder; // when not pro-licensed, fused/sync automatically fall back to remote
+    private static final SteerFeedbackType TURN_PID_FEEDBACK_TYPE = SteerFeedbackType.RemoteCANcoder;
 
     // ————— modules ————— //
 
@@ -102,7 +117,7 @@ public class DriveConstants {
     public static final double WHEEL_COEFFICIENT_OF_FRICTION = 1.2; // given by phoenixtuner
     private static final double MODULE_COUPLE_RATIO = 3.125;
     private static final double MODULE_DRIVE_GEAR_RATIO = 5.902777777777778;
-    private static final double MODULE_TURN_GEAR_RATIO = 18.75;
+    public static final double MODULE_TURN_GEAR_RATIO = 18.75; // public: the sim rewrites the constants' copy to 16 for the Talon, but maple-sim and the motor-encoder steering need the real one
     
     // ————— drivetrain ————— //
 

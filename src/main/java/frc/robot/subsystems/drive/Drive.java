@@ -97,6 +97,11 @@ public class Drive extends SubsystemBase {
     private ChassisSpeeds prevSpeeds = new ChassisSpeeds();
     private ChassisSpeeds speedsOutput = new ChassisSpeeds();
 
+    // ————— steering PID (tunable live from the dashboard) ————— //
+
+    private static final String STEERING_PID_KEY = "smartDashboard/steeringPID/";
+    private double[] steeringPID = DriveConstants.startingTurnPID(); // kP, kI, kD currently on the turn motors
+
     public Drive(
         ModuleIO flModuleIO,
         ModuleIO frModuleIO,
@@ -121,6 +126,40 @@ public class Drive extends SubsystemBase {
         SmartDashboard.putData("smartDashboard/PID/drivePIDChoreo/x", xPIDChoreo);
         SmartDashboard.putData("smartDashboard/PID/drivePIDChoreo/y", yPIDChoreo);
         SmartDashboard.putData("smartDashboard/PID/drivePIDChoreo/theta", thetaPIDChoreo);
+
+        // steering PID: starts at DriveConstants.startingTurnPID(), edit the numbers in Elastic's "Steering PID" tab
+        SmartDashboard.putNumber(STEERING_PID_KEY + "kP", steeringPID[0]);
+        SmartDashboard.putNumber(STEERING_PID_KEY + "kI", steeringPID[1]);
+        SmartDashboard.putNumber(STEERING_PID_KEY + "kD", steeringPID[2]);
+        System.out.println("Steering PID starting values: kP " + steeringPID[0] + ", kI " + steeringPID[1] + ", kD " + steeringPID[2]);
+    }
+
+    /** Applies steering kP/kI/kD edited on the dashboard to all four turn motors and logs them. */
+    private void updateSteeringPID() {
+        double[] requested = {
+            SmartDashboard.getNumber(STEERING_PID_KEY + "kP", steeringPID[0]),
+            SmartDashboard.getNumber(STEERING_PID_KEY + "kI", steeringPID[1]),
+            SmartDashboard.getNumber(STEERING_PID_KEY + "kD", steeringPID[2])
+        };
+        boolean changed = false;
+        for (int i = 0; i < 3; i++) {
+            if (!Double.isFinite(requested[i]) || requested[i] < 0) {
+                // reject a bad entry and put the value in use back on the dashboard
+                SmartDashboard.putNumber(STEERING_PID_KEY + new String[] {"kP", "kI", "kD"}[i], steeringPID[i]);
+                requested[i] = steeringPID[i];
+            }
+            if (requested[i] != steeringPID[i]) changed = true;
+        }
+        if (changed) {
+            System.out.println("Steering PID changed: kP " + steeringPID[0] + " -> " + requested[0]
+                + ", kI " + steeringPID[1] + " -> " + requested[1] + ", kD " + steeringPID[2] + " -> " + requested[2]);
+            steeringPID = requested;
+            for (Module module : modules) module.setTurnPID(steeringPID[0], steeringPID[1], steeringPID[2]);
+        }
+        // logged every loop so the analyzer (and AdvantageScope) can see the gains in use at any time
+        Logger.recordOutput("outputs/drive/steeringPID/kP", steeringPID[0]);
+        Logger.recordOutput("outputs/drive/steeringPID/kI", steeringPID[1]);
+        Logger.recordOutput("outputs/drive/steeringPID/kD", steeringPID[2]);
     }
 
     @Override
@@ -128,6 +167,8 @@ public class Drive extends SubsystemBase {
         if (DriverStation.isDisabled()) {
             controlMode = DRIVE_MODE.DISABLED;
         }
+
+        updateSteeringPID();
 
         // log the real module states and speeds
         SwerveModuleState[] moduleStatesOutput = getModuleStates();

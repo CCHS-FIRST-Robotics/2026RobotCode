@@ -80,6 +80,11 @@ public class Module {
         io.setTurnOpenLoop(volts);
     }
 
+    /** Sets the steering motor's PID gains (no feedforward). */
+    public void setTurnPID(double kP, double kI, double kD) {
+        io.setTurnPID(kP, kI, kD);
+    }
+
     /** Disables all outputs to motors. */
     public void stop() {
         io.setDriveOpenLoop(0.0);

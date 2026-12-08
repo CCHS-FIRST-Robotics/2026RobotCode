@@ -19,8 +19,8 @@ public class ShooterIOReal implements ShooterIO {
     private final TalonFX follower;
     private final TalonFXConfiguration motorConfig = new TalonFXConfiguration();
 
-    private final VoltageOut voltageRequest = new VoltageOut(0);
-    private final VelocityVoltage velocityVoltageRequest = new VelocityVoltage(0);
+    private final VoltageOut voltageRequest = new VoltageOut(0).withEnableFOC(false); // FOC needs Phoenix Pro
+    private final VelocityVoltage velocityVoltageRequest = new VelocityVoltage(0).withEnableFOC(false);
 
     private final StatusSignal<Voltage> voltageSignal;
     private final StatusSignal<Current> currentSignal;

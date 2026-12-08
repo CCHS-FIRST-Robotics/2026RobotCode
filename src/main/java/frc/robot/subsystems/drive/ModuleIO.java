@@ -22,6 +22,7 @@ public interface ModuleIO {
         public double turnVelocityRadPerSec = 0.0;
         public double turnAppliedVolts = 0.0;
         public double turnCurrentAmps = 0.0;
+        public double turnEncoderDisagreementDeg = 0.0; // motor encoder minus CANcoder (DriveConstants.TURN_USE_MOTOR_ENCODER)
 
         public double[] odometryTimestamps = new double[] {};
         public double[] odometryDrivePositionsRad = new double[] {};
@@ -42,4 +43,7 @@ public interface ModuleIO {
 
     /** Run the turn motor to the specified rotation. */
     default void setTurnPosition(Rotation2d rotation) {}
+
+    /** Set the turn motor's PID gains (steering has no feedforward). */
+    default void setTurnPID(double kP, double kI, double kD) {}
 }
